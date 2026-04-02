@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ragdoll Physics</title>
+<style>
+html, body { margin:0; padding:0; overflow:hidden; height:100%; background:#222; }
+button {
+  position:absolute;
+  top:20px;
+  padding:10px 20px;
+  font-size:16px;
+  border:none;
+  cursor:pointer;
+  z-index:10;
+}
+#enablePhysics { left:20px; background:#0f0; }
+#resetRagdoll { left:180px; background:#f00; }
+</style>
+</head>
+<body>
+
+<button id="enablePhysics">Enable Physics</button>
+<button id="resetRagdoll">Reset Ragdoll</button>
+<canvas id="world"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/matter-js@0.19.0/build/matter.min.js"></script>
+<script>
+const { Engine, Render, Runner, World, Bodies, Body, Constraint, Mouse, MouseConstraint, Events } = Matter;
+
+const engine = Engine.create();
+const world = engine.world;
+
+const canvas = document.getElementById('world');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+const render = Render.create({
+  canvas: canvas,
+  engine: engine,
+  options: { wireframes:false, background:'#222', width:canvas.width, height:canvas.height }
+});
+Render.run(render);
+const runner = Runner.create();
+Runner.run(runner, engine);
+
+// Walls
+const thickness = 50, width = canvas.width, height = canvas.height;
+World.add(world, [
+  Bodies.rectangle(width/2, -thickness/2, width, thickness, {isStatic:true}),
+  Bodies.rectangle(width/2, height+thickness/2, width, thickness, {isStatic:true}),
+  Bodies.rectangle(-thickness/2, height/2, thickness, height, {isStatic:true}),
+  Bodies.rectangle(width+thickness/2, height/2, thickness, height, {isStatic:true})
+]);
+
+let physicsEnabled = false;
+
+function createHinge(bodyA, bodyB, pointA, pointB, minAngle, maxAngle, stiffness=0.7){
+  const c = Constraint.create({ bodyA, bodyB, pointA, pointB, stiffness });
+  c.minAngle = minAngle;
+  c.maxAngle = maxAngle;
+  Events.on(engine, 'beforeUpdate', ()=>{
+    if(!physicsEnabled) return;
+    const angle = bodyB.angle - bodyA.angle;
+    if(angle < minAngle) Body.setAngle(bodyB, bodyA.angle + minAngle);
+    if(angle > maxAngle) Body.setAngle(bodyB, bodyA.angle + maxAngle);
+  });
+  return c;
+}
+
+function createRagdoll(x, y, scale=1){
+  const head = Bodies.circle(x, y - 70*scale, 18*scale, { density:0.001, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+  const torso = Bodies.rectangle(x, y, 32*scale, 80*scale, { density:0.001, chamfer:{radius:8*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+
+  const upperArmL = Bodies.rectangle(x - 40*scale, y - 20*scale, 14*scale, 40*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+  const upperArmR = Bodies.rectangle(x + 40*scale, y - 20*scale, 14*scale, 40*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+  const lowerArmL = Bodies.rectangle(x - 40*scale, y + 20*scale, 14*scale, 40*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+  const lowerArmR = Bodies.rectangle(x + 40*scale, y + 20*scale, 14*scale, 40*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+
+  const upperLegL = Bodies.rectangle(x - 12*scale, y + 70*scale, 18*scale, 50*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+  const upperLegR = Bodies.rectangle(x + 12*scale, y + 70*scale, 18*scale, 50*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+  const lowerLegL = Bodies.rectangle(x - 12*scale, y + 110*scale, 18*scale, 50*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+  const lowerLegR = Bodies.rectangle(x + 12*scale, y + 110*scale, 18*scale, 50*scale, { density:0.001, chamfer:{radius:7*scale}, render:{fillStyle:'#ffccaa', strokeStyle:'#cc9966', lineWidth:2} });
+
+  const parts = [head, torso, upperArmL, upperArmR, lowerArmL, lowerArmR, upperLegL, upperLegR, lowerLegL, lowerLegR];
+
+  const armParts = [upperArmL, upperArmR, lowerArmL, lowerArmR]; // only arms twitch
+
+  const constraints = [
+    Constraint.create({ bodyA: head, bodyB: torso, pointA:{x:0,y:18*scale}, pointB:{x:0,y:-40*scale}, stiffness:0.7 }),
+    createHinge(torso, upperArmL, {x:-15*scale,y:-35*scale}, {x:0,y:-20*scale}, -Math.PI/2, 0.2),
+    createHinge(torso, upperArmR, {x:15*scale,y:-35*scale}, {x:0,y:-20*scale}, -0.2, Math.PI/2),
+    createHinge(upperArmL, lowerArmL, {x:0,y:20*scale}, {x:0,y:-20*scale}, 0, Math.PI*0.9),
+    createHinge(upperArmR, lowerArmR, {x:0,y:20*scale}, {x:0,y:-20*scale}, 0, Math.PI*0.9),
+    createHinge(torso, upperLegL, {x:-10*scale,y:40*scale}, {x:0,y:-25*scale}, -Math.PI/6, Math.PI/2),
+    createHinge(torso, upperLegR, {x:10*scale,y:40*scale}, {x:0,y:-25*scale}, -Math.PI/2, Math.PI/6),
+    createHinge(upperLegL, lowerLegL, {x:0,y:25*scale}, {x:0,y:-25*scale}, 0, Math.PI*0.95),
+    createHinge(upperLegR, lowerLegR, {x:0,y:25*scale}, {x:0,y:-25*scale}, 0, Math.PI*0.95)
+  ];
+
+  const startState = parts.map(p => ({
+    body:p,
+    position:{x:p.position.x, y:p.position.y},
+    angle:p.angle
+  }));
+
+  parts.forEach(p=>Body.setStatic(p,true));
+  World.add(world, parts);
+  World.add(world, constraints);
+
+  Events.on(engine,'beforeUpdate',()=>{
+    if(!physicsEnabled){
+      parts.forEach(p=>{
+        Body.setVelocity(p,{x:0,y:0});
+        Body.setAngularVelocity(p,0);
+      });
+    }
+  });
+
+  // Gentle arm-only twitch
+  setInterval(()=>{
+    if(physicsEnabled && Math.random()<0.1){
+      armParts.forEach(p=>{
+        const fx = (Math.random()-0.5)*0.007;
+        const fy = (Math.random()-0.5)*0.007;
+        Body.applyForce(p, p.position, {x:fx, y:fy});
+      });
+    }
+  }, 200);
+
+  return { parts, constraints, startState };
+}
+
+const ragdoll = createRagdoll(window.innerWidth/2, window.innerHeight/2);
+
+// Mouse toss
+const mouse = Mouse.create(render.canvas);
+const mouseConstraint = MouseConstraint.create(engine,{
+  mouse: mouse,
+  constraint: { stiffness:0.2, render:{visible:false} }
+});
+World.add(world, mouseConstraint);
+render.mouse = mouse;
+
+// Enable physics
+document.getElementById('enablePhysics').addEventListener('click',()=>{
+  physicsEnabled = true;
+  ragdoll.parts.forEach(p=>Body.setStatic(p,false));
+});
+
+// Reset
+document.getElementById('resetRagdoll').addEventListener('click',()=>{
+  physicsEnabled=false;
+  ragdoll.parts.forEach(p=>Body.setStatic(p,true));
+  ragdoll.startState.forEach(s=>{
+    Body.setPosition(s.body,s.position);
+    Body.setAngle(s.body,s.angle);
+    Body.setVelocity(s.body,{x:0,y:0});
+    Body.setAngularVelocity(s.body,0);
+  });
+});
+</script>
+
+</body>
+</html>
